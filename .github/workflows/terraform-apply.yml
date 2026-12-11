@@ -1,0 +1,56 @@
+name: terraform-apply
+on:
+  workflow_call:
+    inputs:
+      environment:           { type: string, required: true }
+      working-directory:     { type: string, required: true }
+      terraform-version:     { type: string, default: ">=1.11.0 <2.0.0" }
+      client-id:             { type: string, required: true }
+      tenant-id:             { type: string, required: true }
+      subscription-id:       { type: string, required: true }
+      entra-admin-object-id: { type: string, required: true }
+    secrets:
+      alert-email:       { required: true }
+      entra-admin-login: { required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: terraform-apply-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      ARM_CLIENT_ID: ${{ inputs.client-id }}
+      ARM_TENANT_ID: ${{ inputs.tenant-id }}
+      ARM_SUBSCRIPTION_ID: ${{ inputs.subscription-id }}
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_subscription_id: ${{ inputs.subscription-id }}
+      TF_VAR_entra_admin_object_id: ${{ inputs.entra-admin-object-id }}
+      TF_VAR_alert_email: ${{ secrets.alert-email }}
+      TF_VAR_entra_admin_login: ${{ secrets.entra-admin-login }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+      - run: terraform init -input=false
+      - name: Plan
+        run: |
+          set -euo pipefail
+          terraform plan -input=false -no-color -out=tfplan
+          { echo '### Applying this plan'; echo '```'; terraform show -no-color tfplan | tail -n 300; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - run: terraform apply -input=false tfplan
