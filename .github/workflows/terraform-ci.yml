@@ -8,6 +8,10 @@ on:
       tenant-id:             { type: string, required: true }
       subscription-id:       { type: string, required: true }
       entra-admin-object-id: { type: string, required: true }
+      refresh:
+        type: boolean
+        default: false
+        description: "Refresh real infrastructure. Requires an identity with */action list permissions."
     secrets:
       alert-email:       { required: true }
       entra-admin-login: { required: true }
