@@ -31,3 +31,24 @@ jobs:
             fi
           done
           echo "invariants ok"
+
+      - name: Pinned action SHAs must be unique and resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          fail=0
+          # duplicate SHAs across actions = copy-paste pin error
+          dupes=$(grep -rhoE '@[0-9a-f]{40}' .github/workflows/ | sort | uniq -d)
+          if [ -n "$dupes" ]; then
+            echo "FAIL: same SHA used by more than one action:"; echo "$dupes"; fail=1
+          fi
+          # every SHA must resolve to a real commit
+          for wf in .github/workflows/*.yml; do
+            while IFS='@' read -r repo sha; do
+              gh api "repos/$repo/commits/$sha" --jq '.sha' >/dev/null 2>&1 \
+                || { echo "FAIL: unresolvable $repo@$sha in $wf"; fail=1; }
+            done < <(grep -oE 'uses: [^ ]+@[0-9a-f]{40}' "$wf" | sed 's/uses: //' | sort -u)
+          done
+          [ "$fail" = "0" ] || exit 1
+          echo "all action SHAs resolve"
