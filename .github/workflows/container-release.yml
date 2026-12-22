@@ -73,7 +73,20 @@ jobs:
           cache-to: type=gha,mode=max
 
       # 2. GATE — nothing is published if this fails
-      - name: Trivy image scan
+      - name: Install Trivy via apt
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y wget apt-transport-https gnupg lsb-release
+          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key \
+            | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
+          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" \
+            | sudo tee /etc/apt/sources.list.d/trivy.list
+          sudo apt-get update
+          sudo apt-get install -y trivy
+          trivy --version
+
+      - name: Trivy image scan (gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
@@ -82,8 +95,7 @@ jobs:
           exit-code: "1"
           severity: ${{ inputs.severity }}
           ignore-unfixed: true
-          version: "v0.64.1"
-          skip-setup-trivy: false
+          skip-setup-trivy: true
 
       # 3. publish (cache-warm rebuild)
       - id: push
