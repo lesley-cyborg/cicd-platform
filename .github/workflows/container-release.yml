@@ -3,11 +3,21 @@ name: container-release
 on:
   workflow_call:
     inputs:
-      context:    { type: string, default: "." }
-      dockerfile: { type: string, default: "Dockerfile" }
-      image-name: { type: string, default: "" }
-      platforms:  { type: string, default: "linux/amd64" }
-      severity:   { type: string, default: "HIGH,CRITICAL" }
+      context:
+        type: string
+        default: "."
+      dockerfile:
+        type: string
+        default: "Dockerfile"
+      image-name:
+        type: string
+        default: ""
+      platforms:
+        type: string
+        default: "linux/amd64"
+      severity:
+        type: string
+        default: "HIGH,CRITICAL"
     outputs:
       image:
         description: "Fully qualified image name"
@@ -38,15 +48,15 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069      # verify
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550             # verify
+      - uses: docker/setup-buildx-action@c47758b77c9736f4b2ef4073d4d51994fabfe349 # v3.7.1
+      - uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302         # verify
+        uses: docker/metadata-action@8e5442c4ef9f78752691e2d8f8d19755c6f78e81 # v5.5.1
         with:
           images: ghcr.io/${{ inputs.image-name || github.repository }}
           tags: |
@@ -60,7 +70,7 @@ jobs:
 
       # 1. build locally — NOT pushed
       - id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc        # verify
+        uses: docker/build-push-action@4f58ea79222b3ec908d07eb7f1f1b4d33d3b1e5d # v6.9.0
         with:
           context: ${{ inputs.context }}
           file: ${{ inputs.dockerfile }}
@@ -77,11 +87,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y wget apt-transport-https gnupg lsb-release
-          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key \
-            | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
-          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" \
-            | sudo tee /etc/apt/sources.list.d/trivy.list
+          sudo apt-get install -y apt-transport-https ca-certificates curl
+          curl -fsSL https://aquasecurity.github.io/trivy-repo/deb/trivy.asc | sudo gpg --dearmor -o /usr/share/keyrings/trivy.gpg
+          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/trivy.list
           sudo apt-get update
           sudo apt-get install -y trivy
           trivy --version
@@ -95,11 +103,12 @@ jobs:
           exit-code: "1"
           severity: ${{ inputs.severity }}
           ignore-unfixed: true
+          cache: true
           skip-setup-trivy: true
 
       # 3. publish (cache-warm rebuild)
       - id: push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc        # same SHA as above
+        uses: docker/build-push-action@4f58ea79222b3ec908d07eb7f1f1b4d33d3b1e5d # v6.9.0
         with:
           context: ${{ inputs.context }}
           file: ${{ inputs.dockerfile }}
@@ -112,7 +121,7 @@ jobs:
           cache-to: type=gha,mode=max
           provenance: false   # we attest explicitly below
 
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab        # verify
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v3.7.0
 
       - name: Sign image (keyless, OIDC)
         env:
@@ -122,7 +131,7 @@ jobs:
           cosign sign --yes "ghcr.io/${IMAGE_NAME}@${DIGEST}"
 
       - name: Generate SBOM
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56             # verify
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.17.8
         with:
           image: local/candidate:scan
           format: spdx-json
@@ -138,13 +147,13 @@ jobs:
             --predicate sbom.spdx.json \
             "ghcr.io/${IMAGE_NAME}@${DIGEST}"
 
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # verify
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v1.1.3
         with:
           subject-name: ghcr.io/${{ inputs.image-name || github.repository }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02         # verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sbom
           path: sbom.spdx.json
