@@ -31,3 +31,36 @@ jobs:
             fi
           done
           echo "invariants ok"
+          
+      - name: All pinned actions must resolve to commits
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          fail=0
+          for wf in .github/workflows/*.yml; do
+            grep -oE 'uses: [^ ]+@[0-9a-f]{40}' "$wf" | sed 's/uses: //' | sort -u |
+            while IFS='@' read -r repo sha; do
+              gh api "repos/$repo/commits/$sha" --jq '.sha' >/dev/null 2>&1 \
+                || { echo "UNRESOLVABLE: $repo@$sha in $wf"; exit 1; }
+            done
+          done
+          echo "all action SHAs resolve"
+
+      - name: Action SHAs resolve and are not duplicated
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          dupes=$(grep -ohE 'uses: [^ ]+@[0-9a-f]{40}' .github/workflows/*.yml \
+            | sed 's/uses: //' | sort -u | awk -F'@' '{print $2"\t"$1}' | sort | uniq -w40 -D)
+          if [ -n "$dupes" ]; then
+            echo "FAIL: one SHA pinned for multiple actions:"; echo "$dupes"; exit 1
+          fi
+          grep -ohE 'uses: [^ ]+@[0-9a-f]{40}' .github/workflows/*.yml | sed 's/uses: //' | sort -u |
+          while IFS='@' read -r repo sha; do
+            gh api "repos/$repo/commits/$sha" --jq '.sha' >/dev/null 2>&1 \
+              || { echo "UNRESOLVABLE: $repo@$sha"; exit 1; }
+          done
+          echo "actions ok"          
+        
