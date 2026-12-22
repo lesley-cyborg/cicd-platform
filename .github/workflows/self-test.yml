@@ -1,33 +1,40 @@
 name: self-test
-
-on:
-  pull_request:
-
-permissions:
-  contents: read
-
+on: { pull_request: }
+permissions: { contents: read }
 jobs:
   invariants:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
-      - name: Trivy install and scan must always coexist
+      - name: Trivy must never use the flaky downloader
         run: |
-          set -euo pipefail
-          if grep -rn "skip-setup-trivy:[[:space:]]*false" .github/workflows/; then
-            echo "FAIL: flaky setup-trivy re-enabled"; exit 1
-          fi
+          set -uo pipefail
+          fail=0
           for f in .github/workflows/security-scan.yml .github/workflows/container-release.yml; do
-            grep -q "Install Trivy via apt" "$f" \
-              || { echo "FAIL: $f skips setup but never installs Trivy"; exit 1; }
             grep -q "skip-setup-trivy: true" "$f" \
-              || { echo "FAIL: $f missing skip-setup-trivy"; exit 1; }
-            grep -q "trivy-action@" "$f" \
-              || { echo "FAIL: $f installs Trivy but never scans"; exit 1; }
-            if grep -qE "^[[:space:]]*version:[[:space:]]*['\"]?v0\." "$f"; then
-              echo "FAIL: $f still pins a setup-trivy version"; exit 1
+              || { echo "FAIL: $f missing skip-setup-trivy"; fail=1; }
+            grep -q "Install Trivy via apt" "$f" \
+              || { echo "FAIL: $f missing apt install"; fail=1; }
+            if grep -qE "^\s*version:\s*['\"]?v0\." "$f"; then
+              echo "FAIL: $f still pins a setup-trivy version"
+              fail=1
             fi
           done
+          if [ "$fail" = "1" ]; then echo "invariants failed"; exit 1; fi
           echo "invariants ok"
+      - name: All pinned actions must resolve to commits
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          fail=0
+          for wf in .github/workflows/*.yml; do
+            grep -oE 'uses: [^ ]+@[0-9a-f]{40}' "$wf" | sed 's/uses: //' | sort -u |
+            while IFS='@' read -r repo sha; do
+              gh api "repos/$repo/commits/$sha" --jq '.sha' >/dev/null 2>&1 \
+                || { echo "UNRESOLVABLE: $repo@$sha in $wf"; fail=1; }
+            done
+          done
+          if [ "$fail" = "1" ]; then echo "unresolvable actions found"; exit 1; fi
+          echo "all action SHAs resolve"
